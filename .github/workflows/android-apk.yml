@@ -1,0 +1,67 @@
+name: Build MovieAdda APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '**/*.gradle'
+      - '**/*.gradle.kts'
+      - 'gradlew'
+      - 'gradle/**'
+      - 'MovieAdda.zip'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare project
+        shell: bash
+        run: |
+          set -e
+          if [ -f "./gradlew" ]; then
+            echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          elif [ -f "./MovieAdda.zip" ]; then
+            mkdir -p "$RUNNER_TEMP/movieadda"
+            unzip -q "./MovieAdda.zip" -d "$RUNNER_TEMP/movieadda"
+            WRAPPER="$(find "$RUNNER_TEMP/movieadda" -type f -name gradlew -print -quit)"
+            if [ -z "$WRAPPER" ]; then
+              echo "::error::MovieAdda.zip does not contain a Gradle Android project (gradlew not found)."
+              exit 1
+            fi
+            echo "PROJECT_DIR=$(dirname "$WRAPPER")" >> "$GITHUB_ENV"
+          else
+            echo "::error::No Android project found. Upload the MovieAdda source ZIP as MovieAdda.zip or upload the extracted project (including gradlew) to the repository root."
+            exit 1
+          fi
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x "$PROJECT_DIR/gradlew"
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MovieAdda-debug-apk
+          path: |
+            ${{ env.PROJECT_DIR }}/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
