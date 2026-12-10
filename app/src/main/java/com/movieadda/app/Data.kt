@@ -44,6 +44,9 @@ object Repo {
 
     private fun str(o: JSONObject, k: String) = if (o.isNull(k)) "" else o.optString(k)
 
+    private suspend fun safeLoad(block: suspend () -> List<Movie>): List<Movie> =
+        try { block() } catch (_: Exception) { emptyList() }
+
     private fun tmdb(path: String, page: Int, category: String, section: String): List<Movie> {
         val separator = if (path.contains("?")) "&" else "?"
         val json = JSONObject(http("https://api.themoviedb.org/3$path${separator}language=en-US&page=$page"))
@@ -78,8 +81,8 @@ object Repo {
     suspend fun loadAnimePage(page: Int): List<Movie> = withContext(Dispatchers.IO) {
         coroutineScope {
             listOf(
-                async { tmdb("/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc", page, "anime", "Anime Series") },
-                async { tmdb("/discover/movie?with_genres=16&with_original_language=ja&sort_by=popularity.desc", page, "anime", "Anime Movies") }
+                async { safeLoad { tmdb("/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc", page, "anime", "Anime Series") } },
+                async { safeLoad { tmdb("/discover/movie?with_genres=16&with_original_language=ja&sort_by=popularity.desc", page, "anime", "Anime Movies") } }
             ).awaitAll().flatten().distinctBy { it.id }
         }
     }
@@ -87,12 +90,12 @@ object Repo {
     suspend fun load(page: Int = 1): List<Movie> = withContext(Dispatchers.IO) {
         coroutineScope {
             listOf(
-                async { tmdb("/trending/movie/week", page, "movie", "Trending Movies") },
-                async { tmdb("/movie/popular", page, "movie", "Popular Movies") },
-                async { tmdb("/movie/now_playing", page, "movie", "Now Playing") },
-                async { tmdb("/tv/popular", page, "series", "Popular Series") },
-                async { tmdb("/tv/top_rated", page, "series", "Top Rated Series") },
-                async { tmdb("/tv/on_the_air", page, "series", "On The Air") }
+                async { safeLoad { tmdb("/trending/movie/week", page, "movie", "Trending Movies") } },
+                async { safeLoad { tmdb("/movie/popular", page, "movie", "Popular Movies") } },
+                async { safeLoad { tmdb("/movie/now_playing", page, "movie", "Now Playing") } },
+                async { safeLoad { tmdb("/tv/popular", page, "series", "Popular Series") } },
+                async { safeLoad { tmdb("/tv/top_rated", page, "series", "Top Rated Series") } },
+                async { safeLoad { tmdb("/tv/on_the_air", page, "series", "On The Air") } }
             ).awaitAll().flatten().distinctBy { it.id }
         }
     }
