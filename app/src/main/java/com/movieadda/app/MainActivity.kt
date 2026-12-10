@@ -94,23 +94,53 @@ fun App() {
     var streamHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var cat by remember { mutableStateOf("all") }
     var showSplash by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { movies = Repo.load(); delay(1400); showSplash = false }
+    var page by remember { mutableIntStateOf(1) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var hasMore by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { movies = Repo.load(1); delay(900); showSplash = false }
+    val loadMore: () -> Unit = {
+        if (!loadingMore && hasMore) scope.launch {
+            loadingMore = true
+            try {
+                val next = Repo.load(page + 1)
+                if (next.isEmpty()) hasMore = false
+                else {
+                    movies = (movies.orEmpty() + next).distinctBy { it.id }
+                    page += 1
+                    if (next.isEmpty()) hasMore = false
+                }
+            } catch (_: Exception) { hasMore = false }
+            finally { loadingMore = false }
+        }
+    }
     val m = sel
     BackHandler(m != null) { if (playing) playing = false else sel = null }
     when {
         showSplash -> SplashScreen()
-        m != null && playing -> Player(streamUrl.ifBlank { Repo.streamFor(m) }, streamHeaders)
-        m != null && m.category == "anime" -> AnimeWatch(m, onBack = { sel = null })
+        m != null && playing -> {
+            if (streamUrl.isBlank()) {
+                Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().padding(20.dp),
+                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("স্ট্রিম লিংক এখনো যোগ করা হয়নি", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("আপনি Movie, Series ও Anime-এর আলাদা লিংক দিলে এখানে বসানো হবে।", color = Color.LightGray,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 18.dp))
+                    Button(onClick = { playing = false }, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
+                        Text("ফিরে যান")
+                    }
+                }
+            } else Player(streamUrl, streamHeaders)
+        }
         m != null -> Detail(m, onPlay = { streamUrl = Repo.streamFor(m); streamHeaders = emptyMap(); playing = true }, onBack = { sel = null })
         else -> Column(Modifier.fillMaxSize().background(Bg)) {
-            Box(Modifier.weight(1f)) { Home(movies, cat, { cat = it }) { sel = it } }
+            Box(Modifier.weight(1f)) { Home(movies, cat, { cat = it }, loadMore) { sel = it } }
             BottomBar(cat) { cat = it }
         }
     }
 }
 
 @Composable
-fun Home(movies: List<Movie>?, cat: String, onCat: (String) -> Unit, onOpen: (Movie) -> Unit) {
+fun Home(movies: List<Movie>?, cat: String, onCat: (String) -> Unit, onLoadMore: () -> Unit, onOpen: (Movie) -> Unit) {
     var searching by remember { mutableStateOf(false) }
     var q by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -167,6 +197,12 @@ fun Home(movies: List<Movie>?, cat: String, onCat: (String) -> Unit, onOpen: (Mo
                         LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(items, key = { it.id }) { PosterCard(it, onOpen) }
                         }
+                    }
+                }
+                item {
+                    LaunchedEffect(movies?.size, cat, q) { onLoadMore() }
+                    Box(Modifier.fillMaxWidth().padding(14.dp), Alignment.Center) {
+                        Text("আরও কনটেন্ট লোড হচ্ছে…", color = Color.Gray, fontSize = 12.sp)
                     }
                 }
             }
