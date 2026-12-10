@@ -11,8 +11,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -197,19 +199,6 @@ fun Home(
         }
         if (searching) OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("মুভি খুঁজুন") },
             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(chips) { t ->
-                val on = cat == t.key
-                Column(Modifier.width(72.dp).height(78.dp).clip(RoundedCornerShape(18.dp))
-                    .background(if (on) Sel else Card)
-                    .border(if (on) 2.dp else 1.dp, if (on) Purple else Edge, RoundedCornerShape(18.dp))
-                    .clickable { onCat(t.key) },
-                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(t.icon, null, tint = if (on) Color.White else Color.LightGray, modifier = Modifier.size(28.dp))
-                    Text(t.label, color = Color.White, fontSize = 13.sp)
-                }
-            }
-        }
         when {
             cat == "mylist" -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("আপনার লিস্ট এখনো ফাঁকা", color = Color.Gray) }
             cat == "anime" -> {
@@ -223,30 +212,29 @@ fun Home(
             }
             else -> {
                 val list = movies.orEmpty().filter { (cat == "all" || it.category == cat) && it.title.contains(q, true) }
-                LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                    list.groupBy { it.section }.forEach { (name, sectionItems) ->
-                        item(key = "header-$name") {
-                            Row(Modifier.fillMaxWidth().padding(14.dp, 14.dp, 14.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.width(5.dp).height(26.dp).clip(RoundedCornerShape(3.dp)).background(Purple))
-                                Spacer(Modifier.width(10.dp))
-                                Text(name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        item(key = "row-$name") {
-                            LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(sectionItems, key = { it.id }) { PosterCard(it, onOpen) }
-                            }
-                        }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(list, key = { it.id }) { item ->
+                        PosterCard(item, onOpen, Modifier.fillMaxWidth())
                     }
-                    item(key = "pagination") {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "pagination") {
                         LaunchedEffect(movies.size, cat, q, hasMore) {
                             if (hasMore && !loadingMore && mainError.isBlank()) onLoadMore()
                         }
-                        if (loadingMore) Box(Modifier.fillMaxWidth().padding(10.dp), Alignment.Center) {
-                            CircularProgressIndicator(color = Pink, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        }
-                        if (mainError.isNotBlank()) TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
-                            Text("আবার চেষ্টা করুন", color = Pink)
+                        when {
+                            loadingMore -> Box(Modifier.fillMaxWidth().padding(14.dp), Alignment.Center) {
+                                CircularProgressIndicator(color = Pink, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            }
+                            mainError.isNotBlank() -> TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+                                Text("আবার চেষ্টা করুন", color = Pink)
+                            }
+                            !hasMore -> Text("আর কোনো কনটেন্ট নেই", color = Color.Gray,
+                                modifier = Modifier.fillMaxWidth().padding(12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                 }
@@ -270,15 +258,18 @@ fun AnimeCatalog(initialAnime: List<Movie>, query: String, initialError: String,
         error = initialError
     }
     val filtered = remember(anime, query) { anime.filter { it.title.contains(query, true) } }
-    LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(filtered.chunked(2), key = { row -> row.firstOrNull()?.id ?: "empty" }) { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { item -> Box(Modifier.weight(1f)) { PosterCard(item, onOpen) } }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        items(filtered, key = { it.id }) { item ->
+            PosterCard(item, onOpen, Modifier.fillMaxWidth())
         }
-        item(key = "anime-pagination") {
-            LaunchedEffect(anime.size, loading, ended, query) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "anime-pagination") {
+            LaunchedEffect(anime.size, loading, ended, query, error) {
                 if (!loading && !ended && error.isBlank() && page < 500) {
                     loading = true
                     try {
@@ -297,27 +288,83 @@ fun AnimeCatalog(initialAnime: List<Movie>, query: String, initialError: String,
                 loading -> Box(Modifier.fillMaxWidth().padding(18.dp), Alignment.Center) {
                     CircularProgressIndicator(color = Pink, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                 }
-                error.isNotBlank() -> TextButton(onClick = { error = ""; ended = false }) {
+                error.isNotBlank() -> TextButton(onClick = { error = ""; ended = false }, modifier = Modifier.fillMaxWidth()) {
                     Text("Anime আবার লোড করুন", color = Pink)
                 }
-                ended && anime.isEmpty() -> Text("Anime পাওয়া যায়নি", color = Color.Gray, modifier = Modifier.padding(16.dp))
+                ended -> Text("আর কোনো Anime নেই", color = Color.Gray,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
 }
 
 @Composable
-fun PosterCard(m: Movie, onOpen: (Movie) -> Unit) {
-    Box(Modifier.width(118.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(14.dp)).background(Card)
-        .border(BorderStroke(1.dp, Edge), RoundedCornerShape(14.dp)).clickable { onOpen(m) }) {
-        Text(m.title, color = Color.Gray, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center).padding(8.dp))
-        AsyncImage(m.poster.ifBlank { null }, m.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        if (m.rating > 0) Row(Modifier.align(Alignment.BottomStart).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Star, null, tint = Gold, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(3.dp))
-            Text(m.rating.toString(), color = Color.White, fontWeight = FontWeight.Bold)
+fun PosterCard(m: Movie, onOpen: (Movie) -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFFF1F1F4))
+            .clickable { onOpen(m) }
+            .padding(7.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(0.70f)
+                .clip(RoundedCornerShape(15.dp)).background(Card)
+        ) {
+            AsyncImage(
+                model = m.poster.ifBlank { null },
+                contentDescription = m.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            val kind = when (m.category) {
+                "anime" -> "Anime"
+                "series" -> "Series"
+                else -> "Movie"
+            }
+            Text(
+                kind,
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                    .clip(RoundedCornerShape(50)).background(Color(0xE6101720))
+                    .padding(horizontal = 11.dp, vertical = 6.dp)
+            )
+            if (m.rating > 0) {
+                Row(
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                        .clip(RoundedCornerShape(50)).background(Color(0xE6101720))
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Star, null, tint = Gold, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(String.format(java.util.Locale.US, "%.1f", m.rating),
+                        color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
         }
+        Text(
+            m.title,
+            color = Color(0xFF17151D),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            modifier = Modifier.fillMaxWidth().padding(start = 5.dp, end = 5.dp, top = 9.dp, bottom = 3.dp)
+        )
+        Text(
+            kindLabel(m.category),
+            color = Color(0xFF77737D),
+            fontSize = 11.sp,
+            modifier = Modifier.padding(start = 5.dp, bottom = 5.dp)
+        )
     }
+}
+
+fun kindLabel(category: String): String = when (category) {
+    "anime" -> "Anime"
+    "series" -> "Series"
+    else -> "Movie"
 }
 
 @Composable
