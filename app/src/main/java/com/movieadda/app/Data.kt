@@ -27,93 +27,80 @@ object Config {
     const val STREAM_URL = ""
 }
 
+object Config {
+    // পরে আপনার দেওয়া আলাদা স্ট্রিম লিংক এখানে বসানো হবে।
+    const val MOVIE_STREAM_URL = ""
+    const val SERIES_STREAM_URL = ""
+    const val ANIME_STREAM_URL = ""
+}
+
 object Repo {
-    private const val DEMO = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
-    private val samples = listOf(
-        Movie("demo-movie-1", "Big Buck Bunny", "", "2008", "ডেমো ভিডিও। ইন্টারনেট বা API না পেলে এটা দেখাবে।", DEMO, 8.4, "movie", "Trending Now")
-    )
-
-    fun streamFor(m: Movie): String {
-        if (m.stream.isNotBlank()) return m.stream
-        if (Config.STREAM_URL.isBlank()) return DEMO
-        val p = m.id.split("-")
-        return Config.STREAM_URL.replace("{type}", p.getOrElse(1) { "movie" }).replace("{id}", p.drop(2).joinToString("-"))
-    }
-
-    private fun http(url: String, body: String? = null, auth: Boolean = false): String {
+    private fun http(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 10000; c.readTimeout = 15000
+        c.connectTimeout = 12000
+        c.readTimeout = 18000
         c.setRequestProperty("accept", "application/json")
-        if (auth) c.setRequestProperty("Authorization", "Bearer ${BuildConfig.TMDB_TOKEN}")
-        if (body != null) {
-            c.requestMethod = "POST"; c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(body.toByteArray()) }
-        }
-        return c.inputStream.bufferedReader().use { it.readText() }
+        c.setRequestProperty("Authorization", "Bearer ${BuildConfig.TMDB_TOKEN}")
+        return try {
+            val code = c.responseCode
+            val stream = if (code in 200..299) c.inputStream else c.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) error("TMDB HTTP $code")
+            body
+        } finally { c.disconnect() }
     }
 
     private fun str(o: JSONObject, k: String) = if (o.isNull(k)) "" else o.optString(k)
 
-    private fun tmdb(path: String, type: String, category: String, section: String): List<Movie> {
-        val r = JSONObject(http("https://api.themoviedb.org/3$path?language=en-US&page=1", auth = true)).getJSONArray("results")
-        return List(minOf(r.length(), 20)) { i ->
+    private fun tmdb(path: String, page: Int, category: String, section: String): List<Movie> {
+        val separator = if (path.contains("?")) "&" else "?"
+        val json = JSONObject(http("https://api.themoviedb.org/3$path${separator}language=en-US&page=$page"))
+        val r = json.optJSONArray("results") ?: JSONArray()
+        return List(r.length()) { i ->
             val o = r.getJSONObject(i)
             val poster = str(o, "poster_path")
-            Movie("tmdb-$type-${o.getInt("id")}",
+            val id = o.optInt("id")
+            val type = if (category == "series") "tv" else "movie"
+            Movie("tmdb-$type-$id",
                 str(o, "title").ifBlank { str(o, "name") },
-                if (poster.isBlank()) "" else "https://image.tmdb.org/t/p/w342$poster",
+                if (poster.isBlank()) "" else "https://image.tmdb.org/t/p/w500$poster",
                 (str(o, "release_date").ifBlank { str(o, "first_air_date") }).take(4),
                 str(o, "overview"), "",
-                Math.round(o.optDouble("vote_average", 0.0) * 10) / 10.0, category, section)
-        }
+                Math.round(o.optDouble("vote_average", 0.0) * 10) / 10.0,
+                category, section)
+        }.filter { it.id.endsWith("-0").not() && it.title.isNotBlank() }
     }
 
-    private fun anilist(sort: String, section: String, page: Int = 1): List<Movie> {
-        val q = "query{Page(page:$page,perPage:20){media(type:ANIME,sort:$sort){id title{romaji english} " +
-                "coverImage{large} averageScore seasonYear description(asHtml:false)}}}"
-        val res = JSONObject(http("https://graphql.anilist.co", JSONObject().put("query", q).toString()))
-        val a = res.getJSONObject("data").getJSONObject("Page").getJSONArray("media")
-        return List(a.length()) { i ->
-            val o = a.getJSONObject(i)
-            val t = o.getJSONObject("title")
-            Movie("anilist-anime-${o.getInt("id")}",
-                str(t, "english").ifBlank { str(t, "romaji") },
-                str(o.getJSONObject("coverImage"), "large"),
-                if (o.isNull("seasonYear")) "" else o.optInt("seasonYear").toString(),
-                str(o, "description").replace(Regex("<[^>]+>"), ""), "",
-                o.optInt("averageScore", 0) / 10.0, "anime", section)
+    fun streamFor(m: Movie): String {
+        val template = when (m.category) {
+            "anime" -> Config.ANIME_STREAM_URL
+            "series" -> Config.SERIES_STREAM_URL
+            else -> Config.MOVIE_STREAM_URL
         }
+        if (template.isBlank()) return ""
+        return template.replace("{id}", m.id.substringAfterLast("-"))
+            .replace("{type}", if (m.category == "series") "tv" else "movie")
     }
-
-    private fun own(): List<Movie> {
-        if (Config.BASE_URL.isBlank()) return emptyList()
-        val a = JSONArray(URL(Config.BASE_URL.trimEnd('/') + "/movies.json").readText())
-        return List(a.length()) {
-            val o = a.getJSONObject(it)
-            Movie(o.optString("id", "own-movie-$it"), o.getString("title"), o.optString("poster"),
-                o.optString("year"), o.optString("desc"), o.getString("stream"),
-                o.optDouble("rating", 0.0), o.optString("category", "movie"), o.optString("section", "Latest Movies"))
-        }
-    }
-
-    private fun safe(f: () -> List<Movie>): List<Movie> = try { f() } catch (e: Exception) { emptyList() }
 
     suspend fun loadAnimePage(page: Int): List<Movie> = withContext(Dispatchers.IO) {
-        anilist("POPULARITY_DESC", "Anime", page)
+        coroutineScope {
+            listOf(
+                async { tmdb("/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc", page, "anime", "Anime Series") },
+                async { tmdb("/discover/movie?with_genres=16&with_original_language=ja&sort_by=popularity.desc", page, "anime", "Anime Movies") }
+            ).awaitAll().flatten().distinctBy { it.id }
+        }
     }
 
-    suspend fun load(): List<Movie> = withContext(Dispatchers.IO) {
-        val all = coroutineScope {
+    suspend fun load(page: Int = 1): List<Movie> = withContext(Dispatchers.IO) {
+        coroutineScope {
             listOf(
-                async { safe { own() } },
-                async { safe { tmdb("/trending/movie/week", "movie", "movie", "Trending Now") } },
-                async { safe { tmdb("/movie/popular", "movie", "movie", "Popular Movies") } },
-                async { safe { tmdb("/movie/now_playing", "movie", "movie", "Latest Movies") } },
-                async { safe { tmdb("/tv/popular", "tv", "series", "Popular Series") } },
-                async { safe { tmdb("/tv/top_rated", "tv", "series", "Top Rated Series") } },
-            ).awaitAll().flatten()
+                async { tmdb("/trending/movie/week", page, "movie", "Trending Movies") },
+                async { tmdb("/movie/popular", page, "movie", "Popular Movies") },
+                async { tmdb("/movie/now_playing", page, "movie", "Now Playing") },
+                async { tmdb("/tv/popular", page, "series", "Popular Series") },
+                async { tmdb("/tv/top_rated", page, "series", "Top Rated Series") },
+                async { tmdb("/tv/on_the_air", page, "series", "On The Air") }
+            ).awaitAll().flatten().distinctBy { it.id }
         }
-        all.ifEmpty { samples }
     }
 }
