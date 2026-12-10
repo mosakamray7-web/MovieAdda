@@ -68,7 +68,7 @@ object Repo {
                 str(o, "overview"), "",
                 Math.round(o.optDouble("vote_average", 0.0) * 10) / 10.0,
                 category, section)
-        }.filter { it.id.endsWith("-0").not() && it.title.isNotBlank() }
+        }.filter { it.title.isNotBlank() && (it.id.substringAfterLast("-").toIntOrNull() ?: 0) > 0 }
     }
 
     fun streamFor(m: Movie): String {
