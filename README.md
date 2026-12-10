@@ -1,23 +1,19 @@
-# MovieAdda Android Build
+# MovieAdda Android App
 
-This repository can import the Android source from a ZIP, extract it on GitHub's runner, commit the individual project files to the repository, and build a debug APK. No PC or Android Studio is required.
+MovieAdda is a Kotlin + Jetpack Compose Android app.
 
-## Upload the source ZIP
-1. Upload the integrated source archive to the repository root.
-2. Name it exactly `MovieAdda.zip`.
-3. The **Import MovieAdda and Build APK** workflow starts automatically.
+## Build APK with GitHub Actions
+1. Upload this project to your GitHub repository.
+2. Open **Actions** → **Build MovieAdda APK** → **Run workflow**.
+3. Download the `MovieAdda-debug-apk` artifact from the completed run.
 
-The workflow extracts the ZIP, copies the Android project files into the repository, removes the uploaded ZIP, commits the extracted files, and builds the APK in the same run. You do not need to extract the ZIP yourself.
+The workflow installs Gradle 8.9 and builds `:app:assembleDebug`. A Gradle wrapper is not required.
 
-## Download the APK
-1. Open the **Actions** tab.
-2. Open the latest **Import MovieAdda and Build APK** run.
-3. Wait for it to finish successfully.
-4. Download **MovieAdda-debug-apk** under Artifacts.
+## API configuration
+- Anime catalogue metadata is loaded from AniList.
+- Anime episode lists and direct/clock stream links are resolved through the AllAnime-compatible provider implementation in `AnimeStreaming.kt`.
+- The resolver currently supports direct media URLs and AllAnime clock links. Embed sources that require a separate host-specific extractor are skipped and may not play.
+- TMDB is optional. If needed, add a `TMDB_TOKEN` repository secret in GitHub Settings → Secrets and variables → Actions. The token is read from the environment during the build and is not stored in the source archive.
 
-This is a debug APK, not a signed Play Store release.
-
-## Optional TMDB token
-If you use TMDB-powered movie/series lists, add a `TMDB_TOKEN` repository secret under **Settings → Secrets and variables → Actions**. Do not commit `local.properties` or API tokens to the repository.
-
-Anime catalogue metadata and stream resolving depend on third-party services and can change or become unavailable. Some embed-only providers may require additional extractors. Only use sources you are authorized to access and distribute.
+## Notes
+Third-party services may change, block requests, or be unavailable. Only use streams and services for which you have appropriate viewing/distribution rights.
