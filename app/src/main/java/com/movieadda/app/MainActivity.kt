@@ -88,6 +88,8 @@ val navTabs = listOf(Tab("all", "Home", Icons.Default.Home), Tab("movie", "Movie
 @Composable
 fun App() {
     var movies by remember { mutableStateOf<List<Movie>?>(null) }
+    var animeInitial by remember { mutableStateOf<List<Movie>?>(null) }
+    var initialError by remember { mutableStateOf("") }
     var sel by remember { mutableStateOf<Movie?>(null) }
     var playing by remember { mutableStateOf(false) }
     var streamUrl by remember { mutableStateOf("") }
@@ -97,25 +99,45 @@ fun App() {
     var page by remember { mutableIntStateOf(1) }
     var loadingMore by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
+    var mainError by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+
+    // Splash screen চলার সময় Movies, Series ও Anime-এর প্রথম পেজ একসাথে প্রস্তুত হয়।
     LaunchedEffect(Unit) {
-        try { movies = Repo.load(1) }
-        catch (_: Exception) { movies = emptyList() }
-        finally { delay(900); showSplash = false }
+        try {
+            kotlinx.coroutines.coroutineScope {
+                val movieTask = async { Repo.load(1) }
+                val animeTask = async { Repo.loadAnimePage(1) }
+                movies = movieTask.await()
+                animeInitial = animeTask.await()
+                if (movies.isNullOrEmpty() && animeInitial.isNullOrEmpty()) {
+                    initialError = "TMDB থেকে কোনো কনটেন্ট পাওয়া যায়নি। API Token পরীক্ষা করুন।"
+                }
+            }
+        } catch (e: Exception) {
+            initialError = e.message ?: "কনটেন্ট লোড করা যায়নি"
+            movies = emptyList()
+            animeInitial = emptyList()
+        } finally {
+            delay(700)
+            showSplash = false
+        }
     }
+
     val loadMore: () -> Unit = {
         if (!loadingMore && hasMore) scope.launch {
             loadingMore = true
+            mainError = ""
             try {
                 val next = Repo.load(page + 1)
                 if (next.isEmpty()) hasMore = false
                 else {
                     movies = (movies.orEmpty() + next).distinctBy { it.id }
                     page += 1
-                    if (next.isEmpty()) hasMore = false
                 }
-            } catch (_: Exception) { hasMore = false }
-            finally { loadingMore = false }
+            } catch (e: Exception) {
+                mainError = e.message ?: "আরও কনটেন্ট লোড করা যায়নি"
+            } finally { loadingMore = false }
         }
     }
     val m = sel
@@ -137,14 +159,20 @@ fun App() {
         }
         m != null -> Detail(m, onPlay = { streamUrl = Repo.streamFor(m); streamHeaders = emptyMap(); playing = true }, onBack = { sel = null })
         else -> Column(Modifier.fillMaxSize().background(Bg)) {
-            Box(Modifier.weight(1f)) { Home(movies, cat, { cat = it }, loadMore) { sel = it } }
+            Box(Modifier.weight(1f)) {
+                Home(movies, animeInitial, cat, { cat = it }, loadMore, loadingMore, hasMore, mainError, initialError) { sel = it }
+            }
             BottomBar(cat) { cat = it }
         }
     }
 }
 
 @Composable
-fun Home(movies: List<Movie>?, cat: String, onCat: (String) -> Unit, onLoadMore: () -> Unit, onOpen: (Movie) -> Unit) {
+fun Home(
+    movies: List<Movie>?, animeInitial: List<Movie>?, cat: String, onCat: (String) -> Unit,
+    onLoadMore: () -> Unit, loadingMore: Boolean, hasMore: Boolean,
+    mainError: String, initialError: String, onOpen: (Movie) -> Unit
+) {
     var searching by remember { mutableStateOf(false) }
     var q by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -181,32 +209,44 @@ fun Home(movies: List<Movie>?, cat: String, onCat: (String) -> Unit, onLoadMore:
                 }
             }
         }
-        if (movies == null) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = Pink) }
-        else if (cat == "mylist") Box(Modifier.fillMaxSize(), Alignment.Center) { Text("আপনার লিস্ট এখনো ফাঁকা", color = Color.Gray) }
-        else if (cat == "anime") AnimeCatalog(q, onOpen)
-        else {
-            val list = movies.filter { (cat == "all" || it.category == cat) && it.title.contains(q, true) }
-            LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                list.groupBy { it.section }.forEach { (name, items) ->
-                    item {
-                        Row(Modifier.fillMaxWidth().padding(14.dp, 14.dp, 14.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.width(5.dp).height(26.dp).clip(RoundedCornerShape(3.dp)).background(Purple))
-                            Spacer(Modifier.width(10.dp))
-                            Text(name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.weight(1f))
-                            Text("See All →", color = Purple, fontWeight = FontWeight.SemiBold)
+        when {
+            cat == "mylist" -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("আপনার লিস্ট এখনো ফাঁকা", color = Color.Gray) }
+            cat == "anime" -> {
+                if (animeInitial == null) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = Pink) }
+                else AnimeCatalog(animeInitial, q, initialError, onOpen)
+            }
+            movies == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = Pink) }
+            initialError.isNotBlank() && movies.isNullOrEmpty() -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text(initialError, color = Color(0xFFFF8A80))
+                Text("অ্যাপ বন্ধ করে আবার খুলুন", color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
+            }
+            else -> {
+                val list = movies.orEmpty().filter { (cat == "all" || it.category == cat) && it.title.contains(q, true) }
+                LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                    list.groupBy { it.section }.forEach { (name, sectionItems) ->
+                        item(key = "header-$name") {
+                            Row(Modifier.fillMaxWidth().padding(14.dp, 14.dp, 14.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.width(5.dp).height(26.dp).clip(RoundedCornerShape(3.dp)).background(Purple))
+                                Spacer(Modifier.width(10.dp))
+                                Text(name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        item(key = "row-$name") {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(sectionItems, key = { it.id }) { PosterCard(it, onOpen) }
+                            }
                         }
                     }
-                    item {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(items, key = { it.id }) { PosterCard(it, onOpen) }
+                    item(key = "pagination") {
+                        LaunchedEffect(movies.size, cat, q, hasMore) {
+                            if (hasMore && !loadingMore && mainError.isBlank()) onLoadMore()
                         }
-                    }
-                }
-                item {
-                    LaunchedEffect(movies?.size, cat, q) { onLoadMore() }
-                    Box(Modifier.fillMaxWidth().padding(14.dp), Alignment.Center) {
-                        Text("আরও কনটেন্ট লোড হচ্ছে…", color = Color.Gray, fontSize = 12.sp)
+                        if (loadingMore) Box(Modifier.fillMaxWidth().padding(10.dp), Alignment.Center) {
+                            CircularProgressIndicator(color = Pink, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
+                        if (mainError.isNotBlank()) TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+                            Text("আবার চেষ্টা করুন", color = Pink)
+                        }
                     }
                 }
             }
@@ -214,70 +254,52 @@ fun Home(movies: List<Movie>?, cat: String, onCat: (String) -> Unit, onLoadMore:
     }
 }
 
-
 @Composable
-fun AnimeCatalog(query: String, onOpen: (Movie) -> Unit) {
-    var anime by remember { mutableStateOf<List<Movie>>(emptyList()) }
-    var page by remember { mutableIntStateOf(0) }
+fun AnimeCatalog(initialAnime: List<Movie>, query: String, initialError: String, onOpen: (Movie) -> Unit) {
+    var anime by remember { mutableStateOf(initialAnime) }
+    var page by remember { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(initialError) }
 
-    LaunchedEffect(query) {
-        anime = emptyList()
-        page = 0
-        ended = false
-        error = ""
-        loading = true
-        try {
-            val first = Repo.loadAnimePage(1)
-            anime = first
-            page = 1
-            ended = first.size < 20
-        } catch (e: Exception) {
-            error = e.message ?: "Anime লোড করা যায়নি"
-        } finally {
-            loading = false
-        }
+    LaunchedEffect(initialAnime) {
+        anime = initialAnime
+        page = 1
+        ended = initialAnime.isEmpty()
+        error = initialError
     }
-
     val filtered = remember(anime, query) { anime.filter { it.title.contains(query, true) } }
     LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(filtered.chunked(2), key = { row -> row.firstOrNull()?.id ?: "empty" }) { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { item ->
-                    Box(Modifier.weight(1f)) { PosterCard(item, onOpen) }
-                }
+                row.forEach { item -> Box(Modifier.weight(1f)) { PosterCard(item, onOpen) } }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        item {
-            if (loading || (!ended && anime.isNotEmpty())) {
-                LaunchedEffect(anime.size, loading, query) {
-                    if (!loading && !ended && page > 0) {
-                        loading = true
-                        try {
-                            val next = Repo.loadAnimePage(page + 1)
-                            if (next.isEmpty()) ended = true
-                            else {
-                                anime = anime + next.filterNot { n -> anime.any { it.id == n.id } }
-                                page += 1
-                                if (next.size < 20) ended = true
-                            }
-                        } catch (e: Exception) {
-                            error = e.message ?: "আরও Anime লোড করা যায়নি"
-                        } finally {
-                            loading = false
+        item(key = "anime-pagination") {
+            LaunchedEffect(anime.size, loading, ended, query) {
+                if (!loading && !ended && error.isBlank() && page < 500) {
+                    loading = true
+                    try {
+                        val next = Repo.loadAnimePage(page + 1)
+                        if (next.isEmpty()) ended = true
+                        else {
+                            anime = (anime + next).distinctBy { it.id }
+                            page += 1
                         }
-                    }
+                    } catch (e: Exception) {
+                        error = e.message ?: "আরও Anime লোড করা যায়নি"
+                    } finally { loading = false }
                 }
-                Box(Modifier.fillMaxWidth().padding(18.dp), Alignment.Center) {
-                    CircularProgressIndicator(color = Pink, modifier = Modifier.size(26.dp), strokeWidth = 2.dp)
+            }
+            when {
+                loading -> Box(Modifier.fillMaxWidth().padding(18.dp), Alignment.Center) {
+                    CircularProgressIndicator(color = Pink, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                 }
-            } else if (error.isNotBlank()) {
-                Text(error, color = Color(0xFFFF8A80), modifier = Modifier.padding(16.dp))
-            } else if (ended) {
-                Text("সব Anime লোড হয়েছে", color = Color.Gray, modifier = Modifier.fillMaxWidth().padding(16.dp))
+                error.isNotBlank() -> TextButton(onClick = { error = ""; ended = false }) {
+                    Text("Anime আবার লোড করুন", color = Pink)
+                }
+                ended && anime.isEmpty() -> Text("Anime পাওয়া যায়নি", color = Color.Gray, modifier = Modifier.padding(16.dp))
             }
         }
     }
