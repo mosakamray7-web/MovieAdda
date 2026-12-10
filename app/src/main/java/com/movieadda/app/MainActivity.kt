@@ -77,9 +77,7 @@ fun App() {
     BackHandler(m != null) { if (playing) playing = false else sel = null }
     when {
         m != null && playing -> Player(streamUrl.ifBlank { Repo.streamFor(m) }, streamHeaders)
-        m != null && m.category == "anime" -> AnimeDetail(m,
-            onPlayEpisode = { stream -> streamUrl = stream.url; streamHeaders = stream.headers; playing = true },
-            onBack = { sel = null })
+        m != null && m.category == "anime" -> AnimeWatch(m, onBack = { sel = null })
         m != null -> Detail(m, onPlay = { streamUrl = Repo.streamFor(m); streamHeaders = emptyMap(); playing = true }, onBack = { sel = null })
         else -> Column(Modifier.fillMaxSize().background(Bg)) {
             Box(Modifier.weight(1f)) { Home(movies, cat, { cat = it }) { sel = it } }
@@ -128,6 +126,7 @@ fun Home(movies: List<Movie>?, cat: String, onCat: (String) -> Unit, onOpen: (Mo
         }
         if (movies == null) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = Pink) }
         else if (cat == "mylist") Box(Modifier.fillMaxSize(), Alignment.Center) { Text("আপনার লিস্ট এখনো ফাঁকা", color = Color.Gray) }
+        else if (cat == "anime") AnimeCatalog(q, onOpen)
         else {
             val list = movies.filter { (cat == "all" || it.category == cat) && it.title.contains(q, true) }
             LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -144,6 +143,161 @@ fun Home(movies: List<Movie>?, cat: String, onCat: (String) -> Unit, onOpen: (Mo
                     item {
                         LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(items, key = { it.id }) { PosterCard(it, onOpen) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun AnimeCatalog(query: String, onOpen: (Movie) -> Unit) {
+    var anime by remember { mutableStateOf<List<Movie>>(emptyList()) }
+    var page by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var ended by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    LaunchedEffect(query) {
+        anime = emptyList()
+        page = 0
+        ended = false
+        error = ""
+        loading = true
+        try {
+            val first = Repo.loadAnimePage(1)
+            anime = first
+            page = 1
+            ended = first.size < 20
+        } catch (e: Exception) {
+            error = e.message ?: "Anime লোড করা যায়নি"
+        } finally {
+            loading = false
+        }
+    }
+
+    val filtered = remember(anime, query) { anime.filter { it.title.contains(query, true) } }
+    LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(filtered.chunked(2), key = { row -> row.firstOrNull()?.id ?: "empty" }) { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { item ->
+                    Box(Modifier.weight(1f)) { PosterCard(item, onOpen) }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        item {
+            if (loading || (!ended && anime.isNotEmpty())) {
+                LaunchedEffect(anime.size, loading, query) {
+                    if (!loading && !ended && page > 0) {
+                        loading = true
+                        try {
+                            val next = Repo.loadAnimePage(page + 1)
+                            if (next.isEmpty()) ended = true
+                            else {
+                                anime = anime + next.filterNot { n -> anime.any { it.id == n.id } }
+                                page += 1
+                                if (next.size < 20) ended = true
+                            }
+                        } catch (e: Exception) {
+                            error = e.message ?: "আরও Anime লোড করা যায়নি"
+                        } finally {
+                            loading = false
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().padding(18.dp), Alignment.Center) {
+                    CircularProgressIndicator(color = Pink, modifier = Modifier.size(26.dp), strokeWidth = 2.dp)
+                }
+            } else if (error.isNotBlank()) {
+                Text(error, color = Color(0xFFFF8A80), modifier = Modifier.padding(16.dp))
+            } else if (ended) {
+                Text("সব Anime লোড হয়েছে", color = Color.Gray, modifier = Modifier.fillMaxWidth().padding(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun AnimeWatch(m: Movie, onBack: () -> Unit) {
+    var episodes by remember(m.id) { mutableStateOf<List<AnimeEpisode>>(emptyList()) }
+    var streamUrl by remember(m.id) { mutableStateOf("") }
+    var headers by remember(m.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var loading by remember(m.id) { mutableStateOf(true) }
+    var activeEpisode by remember(m.id) { mutableStateOf("") }
+    var error by remember(m.id) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(m.id) {
+        try {
+            episodes = AnimeStreaming.episodes(m.title)
+            val first = episodes.firstOrNull()
+            if (first != null) {
+                activeEpisode = first.id
+                val stream = AnimeStreaming.stream(first)
+                streamUrl = stream.url
+                headers = stream.headers
+            } else error = "এই Anime-এর কোনো Episode পাওয়া যায়নি।"
+        } catch (e: Exception) {
+            error = e.message ?: "Anime চালু করা যায়নি"
+        } finally {
+            loading = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onBack) { Text("← ফিরে যান", color = Pink) }
+            Text(m.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+        }
+        if (streamUrl.isNotBlank()) {
+            Player(streamUrl, headers, Modifier.fillMaxWidth().height(230.dp))
+        } else {
+            Box(Modifier.fillMaxWidth().height(230.dp).background(Color.Black), Alignment.Center) {
+                if (loading) CircularProgressIndicator(color = Pink) else Text(error, color = Color.LightGray)
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text("Series", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Sel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                AsyncImage(m.poster.ifBlank { null }, m.title, Modifier.size(48.dp, 64.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(m.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Selected Series", color = Pink, fontSize = 12.sp)
+                }
+            }
+            Text("Episodes", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+            if (loading && episodes.isEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { CircularProgressIndicator(color = Pink) }
+            } else if (episodes.isEmpty()) {
+                Text(error.ifBlank { "Episode list পাওয়া যায়নি" }, color = Color.Gray)
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
+                    items(episodes, key = { it.id }) { ep ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(if (activeEpisode == ep.id) Sel else Card)
+                            .clickable {
+                                activeEpisode = ep.id
+                                streamUrl = ""
+                                scope.launch {
+                                    try {
+                                        val stream = AnimeStreaming.stream(ep)
+                                        streamUrl = stream.url
+                                        headers = stream.headers
+                                        error = ""
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "এই Episode চালানো যাচ্ছে না"
+                                    }
+                                }
+                            }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.PlayCircle, null, tint = Pink)
+                            Spacer(Modifier.width(10.dp))
+                            Text(ep.title, color = Color.White, modifier = Modifier.weight(1f))
+                            if (activeEpisode == ep.id && streamUrl.isBlank()) CircularProgressIndicator(color = Pink, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else if (activeEpisode == ep.id) Icon(Icons.Default.Equalizer, null, tint = Pink)
                         }
                     }
                 }
@@ -247,7 +401,7 @@ fun AnimeDetail(m: Movie, onPlayEpisode: (AnimeStream) -> Unit, onBack: () -> Un
 }
 
 @Composable
-fun Player(url: String, headers: Map<String, String> = emptyMap()) {
+fun Player(url: String, headers: Map<String, String> = emptyMap(), modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val player = remember(url, headers) {
         val httpFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
@@ -255,5 +409,5 @@ fun Player(url: String, headers: Map<String, String> = emptyMap()) {
             .build().apply { setMediaItem(MediaItem.fromUri(url)); prepare(); playWhenReady = true }
     }
     DisposableEffect(player) { onDispose { player.release() } }
-    AndroidView({ PlayerView(it).apply { this.player = player } }, Modifier.fillMaxSize().background(Color.Black))
+    AndroidView({ PlayerView(it).apply { this.player = player } }, modifier.background(Color.Black))
 }
