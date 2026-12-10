@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: movieadda-moviebox
+    runtime: python
+    plan: free
+    rootDir: moviebox-server
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: MOVIEBOX_API_BASE
+        sync: false
+      - key: MOVIEBOX_API_TOKEN
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: "*"
