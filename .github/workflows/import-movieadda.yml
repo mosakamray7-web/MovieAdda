@@ -1,0 +1,97 @@
+name: Import MovieAdda source ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  replace-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate uploaded MovieAdda archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f MovieAdda-Rebranded.zip
+          unzip -t MovieAdda-Rebranded.zip
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("MovieAdda-Rebranded.zip")
+          for n in z.namelist():
+              if n.startswith("/") or ".." in n.split("/"):
+                  raise SystemExit("Unsafe archive path: " + n)
+          required = {
+              "settings.gradle.kts",
+              "app/build.gradle.kts",
+              "app/src/main/AndroidManifest.xml",
+              ".github/workflows/build-movieadda.yml",
+          }
+          names = set(z.namelist())
+          missing = required - names
+          if missing:
+              raise SystemExit("Archive is missing required files: " + ", ".join(sorted(missing)))
+          PY
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      - name: Replace old repository contents with MovieAdda source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/movieadda-source
+          unzip -q MovieAdda-Rebranded.zip -d /tmp/movieadda-source
+          test -f /tmp/movieadda-source/settings.gradle.kts
+          test -f /tmp/movieadda-source/app/build.gradle.kts
+          test -f /tmp/movieadda-source/app/src/main/AndroidManifest.xml
+
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a /tmp/movieadda-source/. .
+          rm -f MovieAdda-Rebranded.zip
+
+          grep -q 'applicationId = "com.movieadda.app"' app/build.gradle.kts
+          grep -q '<string name="app_name">MovieAdda</string>' app/src/main/res/values/strings.xml
+          if grep -R -i -n -E 'darknama|daknama|com\.dark' .; then
+            echo "Old app branding remains in the imported source."
+            exit 1
+          fi
+
+      - name: Commit complete MovieAdda replacement
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Replace app with MovieAdda source and Live TV module"
+          git push origin HEAD:main
+
+      - name: Build MovieAdda debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Upload MovieAdda APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MovieAdda-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
