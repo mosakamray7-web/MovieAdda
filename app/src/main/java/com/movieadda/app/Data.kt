@@ -99,7 +99,11 @@ object Repo {
 
     private fun safe(f: () -> List<Movie>): List<Movie> = try { f() } catch (e: Exception) { emptyList() }
 
-    suspend fun loadAnimePage(page: Int): List<Movie> = withContext(Dispatchers.IO) {\n        anilist("POPULARITY_DESC", "Anime", page)\n    }\n\n    suspend fun load(): List<Movie> = withContext(Dispatchers.IO) {
+    suspend fun loadAnimePage(page: Int): List<Movie> = withContext(Dispatchers.IO) {
+        anilist("POPULARITY_DESC", "Anime", page)
+    }
+
+    suspend fun load(): List<Movie> = withContext(Dispatchers.IO) {
         val all = coroutineScope {
             listOf(
                 async { safe { own() } },
