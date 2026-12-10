@@ -1,22 +1,23 @@
 # MovieAdda Android Build
 
-This repository builds the MovieAdda Android app in GitHub Actions. You can do the workflow from an Android phone; no PC or Android Studio is required.
+This repository can import the Android source from a ZIP, extract it on GitHub's runner, commit the individual project files to the repository, and build a debug APK. No PC or Android Studio is required.
 
-## Upload the updated source
-Upload the updated project archive from this chat to the repository root and name it exactly `MovieAdda.zip`.
+## Upload the source ZIP
+1. Upload the integrated source archive to the repository root.
+2. Name it exactly `MovieAdda.zip`.
+3. The **Import MovieAdda and Build APK** workflow starts automatically.
 
-The ZIP contains the Kotlin Android project, anime episode/stream resolver, Gradle build files, and the APK workflow. It does not need a `gradlew` wrapper because Actions installs Gradle 8.9.
+The workflow extracts the ZIP, copies the Android project files into the repository, removes the uploaded ZIP, commits the extracted files, and builds the APK in the same run. You do not need to extract the ZIP yourself.
 
-## Build and download
+## Download the APK
 1. Open the **Actions** tab.
-2. Select **Build MovieAdda APK**.
-3. Tap **Run workflow** (or let the upload trigger it).
-4. Wait for the run to finish.
-5. Open the completed run and download **MovieAdda-debug-apk** under Artifacts.
+2. Open the latest **Import MovieAdda and Build APK** run.
+3. Wait for it to finish successfully.
+4. Download **MovieAdda-debug-apk** under Artifacts.
 
-The workflow creates a debug APK, not a signed Play Store release.
+This is a debug APK, not a signed Play Store release.
 
 ## Optional TMDB token
-TMDB is optional. If you want TMDB-powered movie/series lists, add a `TMDB_TOKEN` repository secret under **Settings → Secrets and variables → Actions**. Do not commit `local.properties` or API tokens to the repository.
+If you use TMDB-powered movie/series lists, add a `TMDB_TOKEN` repository secret under **Settings → Secrets and variables → Actions**. Do not commit `local.properties` or API tokens to the repository.
 
-Anime catalogue metadata comes from AniList. Anime episode/stream resolution uses the AllAnime-compatible implementation in the source. Direct media and AllAnime clock links are supported; embed-only hosts requiring separate extractors may not play. Third-party endpoints can change or be unavailable. Only use sources you have rights to access and distribute.
+Anime catalogue metadata and stream resolving depend on third-party services and can change or become unavailable. Some embed-only providers may require additional extractors. Only use sources you are authorized to access and distribute.
