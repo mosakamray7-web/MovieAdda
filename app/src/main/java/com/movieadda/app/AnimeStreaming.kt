@@ -13,6 +13,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+data class AnimeSeries(val id: String, val title: String)
 data class AnimeEpisode(val id: String, val title: String, val number: String)
 data class AnimeStream(val url: String, val headers: Map<String, String> = emptyMap())
 
@@ -74,40 +75,49 @@ object AnimeStreaming {
         return JSONObject(request(API, "POST", body))
     }
 
-    suspend fun episodes(title: String): List<AnimeEpisode> {
-        val searchQuery = """query(${'$'}search: SearchInput ${'$'}limit: Int ${'$'}page: Int ${'$'}translationType: VaildTranslationTypeEnumType ${'$'}countryOrigin: VaildCountryOriginEnumType) { shows(search:${'$'}search limit:${'$'}limit page:${'$'}page translationType:${'$'}translationType countryOrigin:${'$'}countryOrigin) { edges { _id name } } }"""
+    suspend fun series(title: String): List<AnimeSeries> {
+        val searchQuery = """query($search: SearchInput $limit: Int $page: Int $translationType: VaildTranslationTypeEnumType $countryOrigin: VaildCountryOriginEnumType) { shows(search:$search limit:$limit page:$page translationType:$translationType countryOrigin:$countryOrigin) { edges { _id name } } }"""
         val vars = JSONObject()
             .put("search", JSONObject().put("allowAdult", false).put("allowUnknown", false).put("query", title))
-            .put("limit", 15).put("page", 1).put("translationType", "sub").put("countryOrigin", "ALL")
-        val search = post(searchQuery, vars)
-        val edges = search.optJSONObject("data")?.optJSONObject("shows")?.optJSONArray("edges") ?: JSONArray()
-        if (edges.length() == 0) return emptyList()
+            .put("limit", 20).put("page", 1).put("translationType", "sub").put("countryOrigin", "ALL")
+        val response = post(searchQuery, vars)
+        val edges = response.optJSONObject("data")?.optJSONObject("shows")?.optJSONArray("edges") ?: JSONArray()
         val target = title.lowercase().replace(Regex("[^a-z0-9]"), "")
-        var showId = edges.getJSONObject(0).optString("_id")
+        val found = mutableListOf<AnimeSeries>()
         for (i in 0 until edges.length()) {
-            val e = edges.getJSONObject(i)
-            val candidate = e.optString("name").lowercase().replace(Regex("[^a-z0-9]"), "")
-            if (candidate == target || candidate.contains(target) || target.contains(candidate)) {
-                showId = e.optString("_id")
-                break
-            }
+            val item = edges.optJSONObject(i) ?: continue
+            val id = item.optString("_id")
+            val name = item.optString("name")
+            if (id.isNotBlank() && name.isNotBlank()) found += AnimeSeries(id, name)
         }
-        val showQuery = """query (${'$'}showId: String!) { show(_id:${'$'}showId) { _id name availableEpisodes availableEpisodesDetail } }"""
-        val detail = post(showQuery, JSONObject().put("showId", showId))
+        return found.sortedBy { series ->
+            val normalized = series.title.lowercase().replace(Regex("[^a-z0-9]"), "")
+            if (normalized == target) 0 else if (normalized.startsWith(target) || target.startsWith(normalized)) 1 else 2
+        }
+    }
+
+    suspend fun episodes(series: AnimeSeries): List<AnimeEpisode> {
+        val showQuery = """query ($showId: String!) { show(_id:$showId) { _id name availableEpisodes availableEpisodesDetail } }"""
+        val detail = post(showQuery, JSONObject().put("showId", series.id))
             .optJSONObject("data")?.optJSONObject("show") ?: return emptyList()
         val detailEpisodes = detail.optJSONObject("availableEpisodesDetail")?.optJSONArray("sub")
         val out = mutableListOf<AnimeEpisode>()
         if (detailEpisodes != null) {
             for (i in 0 until detailEpisodes.length()) {
                 val n = detailEpisodes.optString(i)
-                out += AnimeEpisode("allanime://$showId/sub/$n", "Episode $n", n)
+                out += AnimeEpisode("allanime://${series.id}/sub/$n", "Episode $n", n)
             }
         }
         if (out.isEmpty()) {
             val count = detail.optJSONObject("availableEpisodes")?.optInt("sub", 0) ?: 0
-            for (i in 1..count.coerceAtMost(300)) out += AnimeEpisode("allanime://$showId/sub/$i", "Episode $i", i.toString())
+            for (i in 1..count.coerceAtMost(300)) out += AnimeEpisode("allanime://${series.id}/sub/$i", "Episode $i", i.toString())
         }
         return out.sortedBy { it.number.toDoubleOrNull() ?: Double.MAX_VALUE }
+    }
+
+    suspend fun episodes(title: String): List<AnimeEpisode> {
+        val first = series(title).firstOrNull() ?: return emptyList()
+        return episodes(first)
     }
 
     suspend fun stream(episode: AnimeEpisode): AnimeStream {
