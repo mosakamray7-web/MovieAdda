@@ -68,7 +68,7 @@ jobs:
 
           grep -q 'applicationId = "com.movieadda.app"' app/build.gradle.kts
           grep -q '<string name="app_name">MovieAdda</string>' app/src/main/res/values/strings.xml
-          if grep -R -i -n -E 'darknama|daknama|com\.dark' .; then
+          if grep -R -i -n -E 'darknama|daknama|com\.dark' --exclude-dir=.git .; then
             echo "Old app branding remains in the imported source."
             exit 1
           fi
