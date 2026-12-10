@@ -69,8 +69,8 @@ object Repo {
         }
     }
 
-    private fun anilist(sort: String, section: String): List<Movie> {
-        val q = "query{Page(perPage:20){media(type:ANIME,sort:$sort){id title{romaji english} " +
+    private fun anilist(sort: String, section: String, page: Int = 1): List<Movie> {
+        val q = "query{Page(page:$page,perPage:20){media(type:ANIME,sort:$sort){id title{romaji english} " +
                 "coverImage{large} averageScore seasonYear description(asHtml:false)}}}"
         val res = JSONObject(http("https://graphql.anilist.co", JSONObject().put("query", q).toString()))
         val a = res.getJSONObject("data").getJSONObject("Page").getJSONArray("media")
@@ -99,7 +99,7 @@ object Repo {
 
     private fun safe(f: () -> List<Movie>): List<Movie> = try { f() } catch (e: Exception) { emptyList() }
 
-    suspend fun load(): List<Movie> = withContext(Dispatchers.IO) {
+    suspend fun loadAnimePage(page: Int): List<Movie> = withContext(Dispatchers.IO) {\n        anilist("POPULARITY_DESC", "Anime", page)\n    }\n\n    suspend fun load(): List<Movie> = withContext(Dispatchers.IO) {
         val all = coroutineScope {
             listOf(
                 async { safe { own() } },
@@ -108,8 +108,6 @@ object Repo {
                 async { safe { tmdb("/movie/now_playing", "movie", "movie", "Latest Movies") } },
                 async { safe { tmdb("/tv/popular", "tv", "series", "Popular Series") } },
                 async { safe { tmdb("/tv/top_rated", "tv", "series", "Top Rated Series") } },
-                async { safe { anilist("TRENDING_DESC", "Trending Anime") } },
-                async { safe { anilist("POPULARITY_DESC", "Popular Anime") } }
             ).awaitAll().flatten()
         }
         all.ifEmpty { samples }
