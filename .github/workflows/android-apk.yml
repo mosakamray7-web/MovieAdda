@@ -4,11 +4,8 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - '**/*.gradle'
-      - '**/*.gradle.kts'
-      - 'gradlew'
-      - 'gradle/**'
       - 'MovieAdda.zip'
+      - 'MovieAdda/**'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -21,7 +18,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,38 +27,44 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
       - name: Prepare project
         shell: bash
         run: |
           set -e
-          if [ -f "./gradlew" ]; then
+          if [ -f "./MovieAdda/build.gradle.kts" ]; then
+            echo "PROJECT_DIR=$GITHUB_WORKSPACE/MovieAdda" >> "$GITHUB_ENV"
+          elif [ -f "./build.gradle.kts" ] && [ -d "./app" ]; then
             echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           elif [ -f "./MovieAdda.zip" ]; then
             mkdir -p "$RUNNER_TEMP/movieadda"
             unzip -q "./MovieAdda.zip" -d "$RUNNER_TEMP/movieadda"
-            WRAPPER="$(find "$RUNNER_TEMP/movieadda" -type f -name gradlew -print -quit)"
-            if [ -z "$WRAPPER" ]; then
-              echo "::error::MovieAdda.zip does not contain a Gradle Android project (gradlew not found)."
+            PROJECT="$(find "$RUNNER_TEMP/movieadda" -name settings.gradle.kts -print -quit | xargs dirname)"
+            if [ -z "$PROJECT" ]; then
+              echo "::error::settings.gradle.kts not found in MovieAdda.zip"
               exit 1
             fi
-            echo "PROJECT_DIR=$(dirname "$WRAPPER")" >> "$GITHUB_ENV"
+            echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
           else
-            echo "::error::No Android project found. Upload the MovieAdda source ZIP as MovieAdda.zip or upload the extracted project (including gradlew) to the repository root."
+            echo "::error::Upload MovieAdda.zip or the extracted MovieAdda project."
             exit 1
           fi
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x "$PROJECT_DIR/gradlew"
-
       - name: Build debug APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: ./gradlew --no-daemon assembleDebug
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MovieAdda-debug-apk
-          path: |
-            ${{ env.PROJECT_DIR }}/**/build/outputs/apk/debug/*.apk
+          path: '${{ env.PROJECT_DIR }}/**/build/outputs/apk/debug/*.apk'
           if-no-files-found: error
           retention-days: 14
