@@ -8,6 +8,9 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -456,7 +459,35 @@ fun MoviePlayerScreen(movie: Movie, url: String, onBack: () -> Unit, onOpen: (Mo
                     settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    webChromeClient = WebChromeClient()
+                    // Keep HTML5 video on the hardware-accelerated rendering path.
+                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    val hostActivity = ctx as? Activity
+                    var activeCustomView: View? = null
+                    var activeCustomViewCallback: WebChromeClient.CustomViewCallback? = null
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                            if (view == null || hostActivity == null) return
+                            val decor = hostActivity.window.decorView as? FrameLayout ?: return
+                            activeCustomView = view
+                            activeCustomViewCallback = callback
+                            view.setBackgroundColor(android.graphics.Color.BLACK)
+                            decor.addView(view, FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            ))
+                            view.bringToFront()
+                        }
+
+                        override fun onHideCustomView() {
+                            val view = activeCustomView
+                            (view?.parent as? ViewGroup)?.removeView(view)
+                            activeCustomView = null
+                            activeCustomViewCallback?.onCustomViewHidden()
+                            activeCustomViewCallback = null
+                        }
+                    }
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
                     }
