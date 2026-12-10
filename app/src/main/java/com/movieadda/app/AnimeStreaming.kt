@@ -13,6 +13,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+data class AnimeSeries(val id: String, val title: String)
 data class AnimeEpisode(val id: String, val title: String, val number: String)
 data class AnimeStream(val url: String, val headers: Map<String, String> = emptyMap())
 
