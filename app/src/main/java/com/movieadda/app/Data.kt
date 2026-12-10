@@ -21,7 +21,7 @@ data class Movie(
 
 object Config {
     // পরে আপনার দেওয়া আলাদা স্ট্রিম লিংক এখানে বসানো হবে।
-    const val MOVIE_STREAM_URL = ""
+    const val MOVIE_STREAM_URL = "https://vixsrc.to/movie/{id}"
     const val SERIES_STREAM_URL = ""
     const val ANIME_STREAM_URL = ""
 }
@@ -77,6 +77,11 @@ object Repo {
         if (template.isBlank()) return ""
         return template.replace("{id}", m.id.substringAfterLast("-"))
             .replace("{type}", if (m.category == "series") "tv" else "movie")
+    }
+
+    suspend fun loadMovieRecommendations(movie: Movie): List<Movie> = withContext(Dispatchers.IO) {
+        val tmdbId = movie.id.substringAfterLast("-")
+        tmdb("/movie/$tmdbId/recommendations", 1, "movie", "You can also watch")
     }
 
     suspend fun loadAnimePage(page: Int): List<Movie> = withContext(Dispatchers.IO) {
