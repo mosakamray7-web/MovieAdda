@@ -10,7 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyColumn\nimport androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -393,6 +393,104 @@ fun Detail(m: Movie, onPlay: () -> Unit, onBack: () -> Unit) {
         Text(m.desc, color = Color.LightGray, modifier = Modifier.padding(vertical = 12.dp))
         Button(onPlay, Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
             Text("▶  প্লে করুন", fontSize = 18.sp)
+        }
+    }
+}
+
+@Composable
+fun MoviePlayerScreen(movie: Movie, url: String, onBack: () -> Unit, onOpen: (Movie) -> Unit) {
+    var recommendations by remember(movie.id) { mutableStateOf<List<Movie>>(emptyList()) }
+    var loadingRecommendations by remember(movie.id) { mutableStateOf(true) }
+    LaunchedEffect(movie.id) {
+        loadingRecommendations = true
+        recommendations = try { Repo.loadMovieRecommendations(movie) } catch (_: Exception) { emptyList() }
+        loadingRecommendations = false
+    }
+    Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(26.dp).clickable { onBack() })
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(movie.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("Now Playing", color = Color.LightGray, fontSize = 12.sp)
+            }
+            Icon(Icons.Default.Cast, null, tint = Color.LightGray)
+        }
+        AndroidView(
+            factory = { context ->
+                android.webkit.WebView(context).apply {
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.loadsImagesAutomatically = true
+                    webViewClient = android.webkit.WebViewClient()
+                    loadUrl(url)
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(232.dp).background(Color.Black)
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
+            item {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
+                    Text(movie.title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 7.dp)) {
+                        Icon(Icons.Default.Star, null, tint = Gold, modifier = Modifier.size(17.dp))
+                        Text(String.format(java.util.Locale.US, "%.1f", movie.rating),
+                            color = Gold, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                        Text("  •  ${movie.year}  •  Movie", color = Color.LightGray, fontSize = 12.sp)
+                    }
+                    if (movie.desc.isNotBlank()) Text(movie.desc, color = Color(0xFFBDB8C8),
+                        fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+                    Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(4.dp).height(23.dp).clip(RoundedCornerShape(4.dp)).background(Purple))
+                        Text("You can also watch", color = Color.White, fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
+                    }
+                }
+            }
+            if (loadingRecommendations) {
+                item { Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) {
+                    CircularProgressIndicator(color = Pink, modifier = Modifier.size(22.dp))
+                } }
+            } else if (recommendations.isEmpty()) {
+                item { Text("Similar movies are not available right now.", color = Color.Gray,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
+            } else {
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(recommendations, key = { it.id }) { recommended ->
+                            Column(Modifier.width(132.dp).clickable { onOpen(recommended) }) {
+                                AsyncImage(
+                                    model = recommended.poster.ifBlank { null },
+                                    contentDescription = recommended.title,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(0.70f)
+                                        .clip(RoundedCornerShape(14.dp)).background(Card),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Text(recommended.title, color = Color.White, fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 2,
+                                    modifier = Modifier.padding(top = 7.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Star, null, tint = Gold, modifier = Modifier.size(12.dp))
+                                    Text(String.format(java.util.Locale.US, "%.1f", recommended.rating),
+                                        color = Color.LightGray, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
