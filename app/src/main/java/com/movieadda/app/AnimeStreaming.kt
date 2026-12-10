@@ -75,8 +75,8 @@ object AnimeStreaming {
         return JSONObject(request(API, "POST", body))
     }
 
-    suspend fun series(title: String): List<AnimeSeries> {
-        val searchQuery = """query(${"${"}'
+        val dollar = '$'
+        val searchQuery = """query(${dollar}search: SearchInput ${dollar}limit: Int ${dollar}page: Int ${dollar}translationType: VaildTranslationTypeEnumType ${dollar}countryOrigin: VaildCountryOriginEnumType) { shows(search:${dollar}search limit:${dollar}limit page:${dollar}page translationType:${dollar}translationType countryOrigin:${dollar}countryOrigin) { edges { _id name } } }"""
         val vars = JSONObject()
             .put("search", JSONObject().put("allowAdult", false).put("allowUnknown", false).put("query", title))
             .put("limit", 20).put("page", 1).put("translationType", "sub").put("countryOrigin", "ALL")
@@ -97,7 +97,7 @@ object AnimeStreaming {
     }
 
     suspend fun episodes(series: AnimeSeries): List<AnimeEpisode> {
-        val showQuery = """query (${ "${" }'
+        val showQuery = """query (${dollar}showId: String!) { show(_id:${dollar}showId) { _id name availableEpisodes availableEpisodesDetail } }"""
         val detail = post(showQuery, JSONObject().put("showId", series.id))
             .optJSONObject("data")?.optJSONObject("show") ?: return emptyList()
         val detailEpisodes = detail.optJSONObject("availableEpisodesDetail")?.optJSONArray("sub")
