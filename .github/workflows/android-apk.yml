@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'MovieAdda.zip'
+      - 'MovieAdda_Anime_Integrated.zip'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -37,16 +38,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          ZIP_FILE=""
           if [ -f "./MovieAdda.zip" ]; then
+            ZIP_FILE="./MovieAdda.zip"
+          elif [ -f "./MovieAdda_Anime_Integrated.zip" ]; then
+            ZIP_FILE="./MovieAdda_Anime_Integrated.zip"
+          fi
+
+          if [ -n "$ZIP_FILE" ]; then
             mkdir -p "$RUNNER_TEMP/movieadda-source"
-            unzip -q "./MovieAdda.zip" -d "$RUNNER_TEMP/movieadda-source"
+            unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/movieadda-source"
             PROJECT_DIR="$(find "$RUNNER_TEMP/movieadda-source" -type f -name settings.gradle.kts -print -quit | xargs -r dirname)"
             if [ -z "$PROJECT_DIR" ]; then
-              echo "::error::settings.gradle.kts not found. Please upload the complete MovieAdda Android project ZIP."
+              echo "::error::settings.gradle.kts not found. ZIP must contain the complete MovieAdda Android project."
               exit 1
             fi
             rsync -a --exclude='.git' --exclude='.github/workflows/android-apk.yml' "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
-            rm -f "./MovieAdda.zip"
+            rm -f "$ZIP_FILE"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -A
@@ -55,6 +63,7 @@ jobs:
               git push
             fi
           fi
+
           if [ ! -f "./settings.gradle.kts" ] || [ ! -f "./app/build.gradle.kts" ]; then
             echo "::error::MovieAdda Gradle project is missing settings.gradle.kts or app/build.gradle.kts."
             exit 1
