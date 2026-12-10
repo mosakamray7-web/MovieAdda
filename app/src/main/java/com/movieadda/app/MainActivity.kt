@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +57,26 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Composable
+fun SplashScreen() {
+    Box(Modifier.fillMaxSize().background(Bg), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(104.dp).clip(RoundedCornerShape(28.dp)).background(Sel)
+                .border(1.dp, Purple, RoundedCornerShape(28.dp)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.PlayArrow, null, tint = Pink, modifier = Modifier.size(64.dp))
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Movie", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Adda", color = Pink, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            Text("Movies • Series • Anime", color = Color.LightGray, fontSize = 13.sp)
+            Spacer(Modifier.height(28.dp))
+            CircularProgressIndicator(color = Pink, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+    }
+}
+
 data class Tab(val key: String, val label: String, val icon: ImageVector)
 val chips = listOf(Tab("all", "All", Icons.Default.Home), Tab("movie", "Movies", Icons.Default.Movie),
     Tab("series", "Series", Icons.Default.Tv), Tab("anime", "Anime", Icons.Default.Face),
@@ -72,10 +93,12 @@ fun App() {
     var streamUrl by remember { mutableStateOf("") }
     var streamHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var cat by remember { mutableStateOf("all") }
-    LaunchedEffect(Unit) { movies = Repo.load() }
+    var showSplash by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { movies = Repo.load(); delay(1400); showSplash = false }
     val m = sel
     BackHandler(m != null) { if (playing) playing = false else sel = null }
     when {
+        showSplash -> SplashScreen()
         m != null && playing -> Player(streamUrl.ifBlank { Repo.streamFor(m) }, streamHeaders)
         m != null && m.category == "anime" -> AnimeWatch(m, onBack = { sel = null })
         m != null -> Detail(m, onPlay = { streamUrl = Repo.streamFor(m); streamHeaders = emptyMap(); playing = true }, onBack = { sel = null })
@@ -222,28 +245,54 @@ fun AnimeCatalog(query: String, onOpen: (Movie) -> Unit) {
 
 @Composable
 fun AnimeWatch(m: Movie, onBack: () -> Unit) {
+    var series by remember(m.id) { mutableStateOf<List<AnimeSeries>>(emptyList()) }
+    var selectedSeries by remember(m.id) { mutableStateOf<AnimeSeries?>(null) }
     var episodes by remember(m.id) { mutableStateOf<List<AnimeEpisode>>(emptyList()) }
     var streamUrl by remember(m.id) { mutableStateOf("") }
     var headers by remember(m.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var loading by remember(m.id) { mutableStateOf(true) }
+    var loadingSeries by remember(m.id) { mutableStateOf(true) }
+    var loadingEpisodes by remember(m.id) { mutableStateOf(false) }
+    var loadingStream by remember(m.id) { mutableStateOf(false) }
     var activeEpisode by remember(m.id) { mutableStateOf("") }
     var error by remember(m.id) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(m.id) {
+    suspend fun chooseSeries(item: AnimeSeries) {
+        selectedSeries = item
+        episodes = emptyList()
+        streamUrl = ""
+        activeEpisode = ""
+        loadingEpisodes = true
+        error = ""
         try {
-            episodes = AnimeStreaming.episodes(m.title)
-            val first = episodes.firstOrNull()
+            val list = AnimeStreaming.episodes(item)
+            episodes = list
+            val first = list.firstOrNull()
             if (first != null) {
                 activeEpisode = first.id
+                loadingStream = true
                 val stream = AnimeStreaming.stream(first)
                 streamUrl = stream.url
                 headers = stream.headers
-            } else error = "এই Anime-এর কোনো Episode পাওয়া যায়নি।"
+            } else error = "এই Series-এর কোনো Episode পাওয়া যায়নি।"
         } catch (e: Exception) {
-            error = e.message ?: "Anime চালু করা যায়নি"
+            error = e.message ?: "Series বা Episode লোড করা যায়নি"
         } finally {
-            loading = false
+            loadingEpisodes = false
+            loadingStream = false
+        }
+    }
+
+    LaunchedEffect(m.id) {
+        try {
+            series = AnimeStreaming.series(m.title)
+            val first = series.firstOrNull()
+            if (first != null) chooseSeries(first)
+            else error = "এই Anime-এর কোনো Series পাওয়া যায়নি।"
+        } catch (e: Exception) {
+            error = e.message ?: "Anime চালু করা যায়নি"
+        } finally {
+            loadingSeries = false
         }
     }
 
@@ -252,56 +301,68 @@ fun AnimeWatch(m: Movie, onBack: () -> Unit) {
             TextButton(onBack) { Text("← ফিরে যান", color = Pink) }
             Text(m.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
         }
-        if (streamUrl.isNotBlank()) {
-            Player(streamUrl, headers, Modifier.fillMaxWidth().height(230.dp))
-        } else {
-            Box(Modifier.fillMaxWidth().height(230.dp).background(Color.Black), Alignment.Center) {
-                if (loading) CircularProgressIndicator(color = Pink) else Text(error, color = Color.LightGray)
-            }
+        Box(Modifier.fillMaxWidth().height(230.dp).background(Color.Black), Alignment.Center) {
+            if (streamUrl.isNotBlank()) Player(streamUrl, headers, Modifier.fillMaxSize())
+            else if (loadingSeries || loadingEpisodes || loadingStream) CircularProgressIndicator(color = Pink)
+            else Text(error.ifBlank { "এই মুহূর্তে ভিডিও চালানো যাচ্ছে না" }, color = Color.LightGray)
         }
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text("Series", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Sel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(m.poster.ifBlank { null }, m.title, Modifier.size(48.dp, 64.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(m.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text("Selected Series", color = Pink, fontSize = 12.sp)
-                }
-            }
-            Text("Episodes", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
-            if (loading && episodes.isEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { CircularProgressIndicator(color = Pink) }
-            } else if (episodes.isEmpty()) {
-                Text(error.ifBlank { "Episode list পাওয়া যায়নি" }, color = Color.Gray)
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
-                    items(episodes, key = { it.id }) { ep ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(if (activeEpisode == ep.id) Sel else Card)
-                            .clickable {
-                                activeEpisode = ep.id
-                                streamUrl = ""
-                                scope.launch {
-                                    try {
-                                        val stream = AnimeStreaming.stream(ep)
-                                        streamUrl = stream.url
-                                        headers = stream.headers
-                                        error = ""
-                                    } catch (e: Exception) {
-                                        error = e.message ?: "এই Episode চালানো যাচ্ছে না"
-                                    }
-                                }
-                            }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.PlayCircle, null, tint = Pink)
-                            Spacer(Modifier.width(10.dp))
-                            Text(ep.title, color = Color.White, modifier = Modifier.weight(1f))
-                            if (activeEpisode == ep.id && streamUrl.isBlank()) CircularProgressIndicator(color = Pink, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else if (activeEpisode == ep.id) Icon(Icons.Default.Equalizer, null, tint = Pink)
-                        }
+        Text("Series", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 14.dp, top = 14.dp, bottom = 8.dp))
+        when {
+            loadingSeries -> Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(color = Pink) }
+            series.isEmpty() -> Text("কোনো Series পাওয়া যায়নি", color = Color.Gray, modifier = Modifier.padding(horizontal = 14.dp))
+            else -> LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(series, key = { it.id }) { item ->
+                    val selected = selectedSeries?.id == item.id
+                    TextButton(onClick = { scope.launch { chooseSeries(item) } },
+                        colors = ButtonDefaults.textButtonColors(containerColor = if (selected) Sel else Card),
+                        shape = RoundedCornerShape(12.dp)) {
+                        Text(item.title, color = if (selected) Pink else Color.White, maxLines = 1)
                     }
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Episodes", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text("${episodes.size}টি", color = Color.Gray, fontSize = 12.sp)
+        }
+        if (loadingEpisodes && episodes.isEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { CircularProgressIndicator(color = Pink) }
+        } else if (episodes.isEmpty()) {
+            Text(error.ifBlank { "Episode list পাওয়া যায়নি" }, color = Color.Gray, modifier = Modifier.padding(horizontal = 14.dp))
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+                items(episodes, key = { it.id }) { ep ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        .background(if (activeEpisode == ep.id) Sel else Card)
+                        .clickable {
+                            activeEpisode = ep.id
+                            streamUrl = ""
+                            scope.launch {
+                                loadingStream = true
+                                error = ""
+                                try {
+                                    val stream = AnimeStreaming.stream(ep)
+                                    streamUrl = stream.url
+                                    headers = stream.headers
+                                } catch (e: Exception) {
+                                    error = e.message ?: "এই Episode চালানো যাচ্ছে না"
+                                } finally { loadingStream = false }
+                            }
+                        }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.PlayCircle, null, tint = Pink)
+                        Spacer(Modifier.width(10.dp))
+                        Text(ep.title, color = Color.White, modifier = Modifier.weight(1f))
+                        if (activeEpisode == ep.id && loadingStream) CircularProgressIndicator(color = Pink, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else if (activeEpisode == ep.id && streamUrl.isNotBlank()) Icon(Icons.Default.Equalizer, null, tint = Pink)
+                    }
+                }
+            }
+        }
+        if (error.isNotBlank() && !loadingSeries && !loadingEpisodes) {
+            Text(error, color = Color(0xFFFF8A80), modifier = Modifier.padding(10.dp))
         }
     }
 }
