@@ -20,14 +20,6 @@ data class Movie(
 )
 
 object Config {
-    // আপনার নিজের সার্ভার (ঐচ্ছিক): /movies.json থেকে বাড়তি মুভি যোগ হবে
-    const val BASE_URL = ""
-    // স্ট্রিম লিংকের টেমপ্লেট। {type} = movie/tv/anime, {id} = মুভির আইডি
-    // যেমন "https://your-server.com/stream/{type}/{id}.m3u8"। ফাঁকা থাকলে ডেমো ভিডিও চলবে।
-    const val STREAM_URL = ""
-}
-
-object Config {
     // পরে আপনার দেওয়া আলাদা স্ট্রিম লিংক এখানে বসানো হবে।
     const val MOVIE_STREAM_URL = ""
     const val SERIES_STREAM_URL = ""
