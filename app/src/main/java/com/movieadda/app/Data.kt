@@ -27,12 +27,13 @@ object Config {
 }
 
 object Repo {
+    private const val TMDB_READ_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJjNDkxNjM2OTU5OWI4YWM1NjBmMzBkNmQwYmJkZDUwNyIsIm5iZiI6MTc5NTg0OTM0NC42MDE5OTk4LCJzdWIiOiI2YjBhN2M4MDJjOTE0MDFkMjA0ZWUyNWMiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.x1obu8X4nDC_WvIN07JaYHl7yLZCBteSGaTf67ZiET4"
     private fun http(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 12000
         c.readTimeout = 18000
         c.setRequestProperty("accept", "application/json")
-        c.setRequestProperty("Authorization", "Bearer ${BuildConfig.TMDB_TOKEN}")
+        c.setRequestProperty("Authorization", "Bearer $TMDB_READ_TOKEN")
         return try {
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream
