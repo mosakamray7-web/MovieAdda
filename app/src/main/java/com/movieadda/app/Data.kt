@@ -52,8 +52,9 @@ object Repo {
             val o = r.getJSONObject(i)
             val poster = str(o, "poster_path")
             val id = o.optInt("id")
-            val type = if (category == "series") "tv" else "movie"
-            Movie("tmdb-$type-$id",
+            val type = if (path.startsWith("/tv") || path.startsWith("/discover/tv")) "tv" else "movie"
+            val idType = if (category == "anime") "anime-$type" else type
+            Movie("tmdb-$idType-$id",
                 str(o, "title").ifBlank { str(o, "name") },
                 if (poster.isBlank()) "" else "https://image.tmdb.org/t/p/w500$poster",
                 (str(o, "release_date").ifBlank { str(o, "first_air_date") }).take(4),
