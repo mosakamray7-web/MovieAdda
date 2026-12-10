@@ -98,7 +98,11 @@ fun App() {
     var loadingMore by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { movies = Repo.load(1); delay(900); showSplash = false }
+    LaunchedEffect(Unit) {
+        try { movies = Repo.load(1) }
+        catch (_: Exception) { movies = emptyList() }
+        finally { delay(900); showSplash = false }
+    }
     val loadMore: () -> Unit = {
         if (!loadingMore && hasMore) scope.launch {
             loadingMore = true
